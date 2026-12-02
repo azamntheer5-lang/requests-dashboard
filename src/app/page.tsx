@@ -186,6 +186,7 @@ async function copyText(text: string): Promise<boolean> {
 const COUNTRIES = [
   { code: "YE", label: "اليمن", flag: "🇾🇪", dial: "+967", len: 9, ph: "7XXXXXXXX" },
   { code: "SA", label: "السعودية", flag: "🇸🇦", dial: "+966", len: 9, ph: "5XXXXXXXX" },
+  { code: "DJ", label: "جيبوتي", flag: "🇩🇯", dial: "+253", len: 8, ph: "77XXXXXX" },
 ] as const;
 
 function PublicRegistration({ onOpenLock }: { onOpenLock: () => void }) {
@@ -339,7 +340,7 @@ function PublicRegistration({ onOpenLock }: { onOpenLock: () => void }) {
               <div className="space-y-4">
                 <div>
                   <Label className="mb-2 block text-sm font-bold">اختر الدولة</Label>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                     {COUNTRIES.map((x) => (
                       <button
                         key={x.code}

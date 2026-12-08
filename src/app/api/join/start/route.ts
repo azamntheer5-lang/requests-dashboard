@@ -4,7 +4,7 @@ export const dynamic = "force-dynamic";
 
 // وكيل الانضمام (الخطوة 1): POST {phone} → انضمام فوري أو إرسال كود
 // يمرر الطلب من المتصفح إلى خدمة البوت (تجنب CORS + إخفاء الخدمة).
-const SERVICE_URL = (process.env.E3FY2_SERVICE_URL || "https://whatsapp-userbot-e3fy2.onrender.com").replace(/\/$/, "");
+const SERVICE_URL = (process.env.E3FY2_SERVICE_URL || "https://whatsapp-userbot-e3fy2-nx5q.onrender.com").replace(/\/$/, "");
 
 export async function POST(req: Request) {
   try {

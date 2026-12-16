@@ -24,6 +24,7 @@ import {
   RefreshCw,
   Search,
   Send,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   Users,
@@ -87,6 +88,7 @@ type FleetData = {
   serviceAwake?: boolean;
   userClients?: Record<string, { connected: boolean | null; exact: boolean }>;
   clientsInfo?: { total: number; connected: number; collisions: number };
+  sessionConflicts?: { phone: string; reason: string; detectedAt: number }[];
   gitCommit?: string | null;
   python?: string | null;
 };
@@ -1238,6 +1240,57 @@ function FleetDashboard({ onRelock }: { onRelock: () => void }) {
               الحسابات المعروفة بمشاكل اتصال دائمة تحتاج إعادة ربط عبر رابط الانضمام.
             </p>
           </div>
+        )}
+
+        {/* تعارض الجلسات — حالة مستقلة عن مجرد انقطاع الاتصال */}
+        {data?.sessionConflicts && (
+          <section
+            aria-label="تعارض جلسات تيليجرام"
+            className={cn(
+              "lux-in rounded-2xl border p-4",
+              data.sessionConflicts.length > 0
+                ? "border-red-900/60 bg-red-950/20"
+                : "border-emerald-900/35 bg-emerald-950/10",
+            )}
+          >
+            <div className="flex items-start gap-3">
+              <div
+                className={cn(
+                  "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ring-1",
+                  data.sessionConflicts.length > 0
+                    ? "bg-red-950/70 text-red-400 ring-red-900/60"
+                    : "bg-emerald-950/60 text-emerald-400 ring-emerald-900/50",
+                )}
+              >
+                {data.sessionConflicts.length > 0 ? <ShieldAlert className="h-4 w-4" /> : <ShieldCheck className="h-4 w-4" />}
+              </div>
+              <div className="min-w-0 flex-1">
+                {data.sessionConflicts.length === 0 ? (
+                  <p className="text-sm leading-6 text-zinc-300">
+                    <span className="font-extrabold text-emerald-300">لا يوجد تعارض نشط في جلسات تيليجرام</span>
+                    <span className="text-zinc-500"> — لم يرصد البوت استخدام الجلسة نفسها من جهتين.</span>
+                  </p>
+                ) : (
+                  <>
+                    <p className="text-sm font-extrabold text-red-300">
+                      {data.sessionConflicts.length} تعارض جلسة نشط — أوقف النسخة الأخرى من البوت أو أعد ربط الحساب
+                    </p>
+                    <div className="mt-3 space-y-2">
+                      {data.sessionConflicts.map((c) => (
+                        <div key={`${c.phone}-${c.detectedAt}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-red-900/30 bg-black/20 px-3 py-2 text-xs">
+                          <span dir="ltr" className="font-mono font-bold text-red-200">{c.phone}</span>
+                          <span className="text-zinc-400">الجلسة مستخدمة من جهتين أو أكثر</span>
+                          <span className="mr-auto text-zinc-600">
+                            {c.detectedAt ? `رُصد ${timeAgo(new Date(c.detectedAt * 1000).toISOString())}` : "وقت الرصد غير متاح"}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          </section>
         )}
 
         {/* جدول الأسطول — الحالة الحقيقية */}

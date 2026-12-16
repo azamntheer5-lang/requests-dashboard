@@ -303,10 +303,20 @@ export async function GET() {
       const dj = dc.json as
         | {
             python_version?: string;
-            telegram?: { user_clients?: Record<string, unknown> } | null;
+            telegram?: {
+              user_clients?: Record<string, unknown>;
+              session_conflicts?: { phone?: unknown; reason?: unknown; detected_at?: unknown }[];
+            } | null;
           }
         | null;
       const uc = dj?.telegram?.user_clients ?? null;
+      if (Array.isArray(dj?.telegram?.session_conflicts)) {
+        payload.sessionConflicts = dj.telegram.session_conflicts.map((c) => ({
+          phone: typeof c.phone === "string" ? c.phone : "",
+          reason: typeof c.reason === "string" ? c.reason : "auth_key_duplicated",
+          detectedAt: typeof c.detected_at === "number" ? c.detected_at : 0,
+        })).filter((c) => c.phone);
+      }
       const phones = Array.isArray(payload.watchers)
         ? (payload.watchers as { phone: string }[]).map((w) => w.phone)
         : [];

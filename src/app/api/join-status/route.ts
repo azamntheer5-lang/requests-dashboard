@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 export const dynamic = "force-dynamic";
 
 // خدمة البوت الرئيسي (أسطول المراقبة + بوابة قناة الطلبات)
-const E3FY2_URL = (process.env.E3FY2_SERVICE_URL || "https://whatsapp-userbot-e3fy2-nx5q.onrender.com").replace(/\/$/, "");
+const E3FY2_URL = (process.env.E3FY2_SERVICE_URL || "https://matchsehaa.duckdns.org/wabot").replace(/\/$/, "");
 
 export type JoinStatusData = {
   ok: boolean;

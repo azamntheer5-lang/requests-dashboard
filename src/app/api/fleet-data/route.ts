@@ -18,7 +18,7 @@ export const maxDuration = 60;
 // كاش ذاكرة 10 ثوانٍ حتى لا يُقصف البوت بمئة استقصاء متزامن.
 // ============================================================
 
-const SERVICE_URL = (process.env.E3FY2_SERVICE_URL || "https://whatsapp-userbot-e3fy2-nx5q.onrender.com").replace(/\/$/, "");
+const SERVICE_URL = (process.env.E3FY2_SERVICE_URL || "https://matchsehaa.duckdns.org/wabot").replace(/\/$/, "");
 const SUPA_BASE = (process.env.SUPABASE_URL || "").replace(/\/$/, "");
 const SUPA_KEY = process.env.SUPABASE_SERVICE_KEY || "";
 

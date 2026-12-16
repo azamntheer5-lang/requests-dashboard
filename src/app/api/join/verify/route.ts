@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 export const dynamic = "force-dynamic";
 
 // وكيل التحقق (الخطوة 2): POST {phone, code, password?} → إكمال الانضمام
-const SERVICE_URL = (process.env.E3FY2_SERVICE_URL || "https://whatsapp-userbot-e3fy2-nx5q.onrender.com").replace(/\/$/, "");
+const SERVICE_URL = (process.env.E3FY2_SERVICE_URL || "https://matchsehaa.duckdns.org/wabot").replace(/\/$/, "");
 
 export async function POST(req: Request) {
   try {

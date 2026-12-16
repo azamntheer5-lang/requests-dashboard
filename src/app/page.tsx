@@ -1412,7 +1412,7 @@ function FleetDashboard({ onRelock }: { onRelock: () => void }) {
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <div className="flex min-w-0 flex-1 items-center rounded-xl border border-emerald-900/40 bg-black/40 px-3 py-2.5 lux-shimmer">
               <span dir="ltr" className="truncate font-mono text-xs text-emerald-300 sm:text-sm">
-                https://whatsapp-userbot-e3fy2-nx5q.onrender.com/join
+                https://matchsehaa.duckdns.org/wabot/join
               </span>
             </div>
             <div className="flex gap-2">
@@ -1421,7 +1421,7 @@ function FleetDashboard({ onRelock }: { onRelock: () => void }) {
                 size="sm"
                 className="gap-1.5"
                 onClick={async () => {
-                  if (await copyText("https://whatsapp-userbot-e3fy2-nx5q.onrender.com/join")) {
+                  if (await copyText("https://matchsehaa.duckdns.org/wabot/join")) {
                     toast.success("تم نسخ رابط الانضمام");
                   }
                 }}
@@ -1430,7 +1430,7 @@ function FleetDashboard({ onRelock }: { onRelock: () => void }) {
                 نسخ
               </Button>
               <a
-                href="https://whatsapp-userbot-e3fy2-nx5q.onrender.com/join"
+                href="https://matchsehaa.duckdns.org/wabot/join"
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white transition hover:bg-emerald-600"

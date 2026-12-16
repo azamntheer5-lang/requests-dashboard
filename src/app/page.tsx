@@ -822,6 +822,125 @@ function LuxStat({
 // لوحة التحكم — غرفة العمليات الفاخرة
 // ============================================================
 
+
+// ============================================================
+// سجل قرارات الفلترة + صحة البوت الحية — يقرأ /api/filter-log
+// ============================================================
+
+type FilterLogData = {
+  fetchedAt: string;
+  reachable: boolean;
+  ready: { botConnected: boolean | null; dbConnected: boolean | null; activeWatchers: number | null; gitCommit: string | null } | null;
+  filter: {
+    version: string | null;
+    enabled: boolean | null;
+    threshold: number | null;
+    ai: { calls: number; accepts: number; rejects: number; errors: number } | null;
+    dedup: { totalSeen: number; duplicates: number } | null;
+    db: { total: number; accepts: number; rejects: number } | null;
+  } | null;
+  decisions: { id: number; preview: string; decision: string; category: string; confidence: number; createdAt: number }[];
+};
+
+function FilterLogSection() {
+  const [data, setData] = useState<FilterLogData | null>(null);
+  const [error, setError] = useState(false);
+
+  useEffect(() => {
+    let stop = false;
+    const load = async () => {
+      try {
+        const r = await fetch("/api/filter-log", { cache: "no-store" });
+        if (!r.ok) throw new Error("bad");
+        const d = (await r.json()) as FilterLogData;
+        if (!stop) { setData(d); setError(false); }
+      } catch {
+        if (!stop) setError(true);
+      }
+    };
+    load();
+    const t = setInterval(load, 30000);
+    return () => { stop = true; clearInterval(t); };
+  }, []);
+
+  const accepts = data?.decisions.filter((d) => d.decision === "ACCEPT").length ?? 0;
+
+  return (
+    <section className="lux-in mt-6 space-y-4">
+      {/* شريط صحة البوت الحية */}
+      <div className="rounded-2xl border border-white/5 bg-zinc-900/40 p-4">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-zinc-400">
+          <span className="flex items-center gap-1.5 font-extrabold text-zinc-200">
+            <Activity className="h-4 w-4 text-emerald-500" /> صحة البوت والفلتر
+          </span>
+          {data?.ready && (
+            <>
+              <span className="flex items-center gap-1.5">
+                <span className={`h-1.5 w-1.5 rounded-full ${data.ready.botConnected ? "bg-emerald-400" : "bg-red-500"}`} />
+                {data.ready.botConnected ? "تيليجرام متصل" : "تيليجرام غير متصل"}
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className={`h-1.5 w-1.5 rounded-full ${data.ready.dbConnected ? "bg-emerald-400" : "bg-red-500"}`} />
+                {data.ready.dbConnected ? "قاعدة البيانات متصلة" : "قاعدة البيانات غير متصلة"}
+              </span>
+            </>
+          )}
+          {data?.filter && (
+            <>
+              <span>إصدار الفلتر {data.filter.version ?? "…"}</span>
+              <span>عتبة الثقة {data.filter.threshold ?? "…"}</span>
+              {data.filter.dedup && (
+                <span>مكرر محجوب {fmt(data.filter.dedup.duplicates)} من {fmt(data.filter.dedup.totalSeen)}</span>
+              )}
+            </>
+          )}
+          {error && <span className="text-amber-400">تعذّر جلب السجل — إعادة المحاولة تلقائيًا</span>}
+          {data && <span className="mr-auto text-zinc-600">آخر تحديث {timeAgo(data.fetchedAt)}</span>}
+        </div>
+      </div>
+
+      {/* سجل القرارات */}
+      <div className="rounded-2xl border border-white/5 bg-zinc-900/40 p-4">
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="text-sm font-extrabold text-zinc-200">آخر قرارات الفلترة</h2>
+          {data && (
+            <span className="text-[11px] text-zinc-500">
+              {data.decisions.length} قرارًا · <span className="text-emerald-400">{accepts} قبول</span>
+            </span>
+          )}
+        </div>
+        {!data && !error && <p className="py-6 text-center text-xs text-zinc-600">جارٍ تحميل السجل…</p>}
+        {data && data.decisions.length === 0 && (
+          <p className="py-6 text-center text-xs text-zinc-600">لا توجد قرارات بعد</p>
+        )}
+        <div className="max-h-[480px] space-y-1.5 overflow-y-auto pl-1">
+          {data?.decisions.map((d) => (
+            <div key={d.id} className="flex items-start gap-3 rounded-xl border border-white/5 bg-zinc-950/50 px-3 py-2">
+              <span
+                className={`mt-0.5 shrink-0 rounded-md px-2 py-0.5 text-[10px] font-extrabold ${
+                  d.decision === "ACCEPT" ? "bg-emerald-950 text-emerald-300 ring-1 ring-emerald-900" : "bg-red-950/60 text-red-400 ring-1 ring-red-950"
+                }`}
+              >
+                {d.decision === "ACCEPT" ? "قبول" : "رفض"}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs leading-5 text-zinc-300" title={d.preview}>{d.preview || "—"}</p>
+                <p className="mt-0.5 flex flex-wrap gap-x-3 text-[10px] text-zinc-600">
+                  <span dir="ltr">{d.category}</span>
+                  {d.confidence > 0 && <span>ثقة {Math.round(d.confidence * 100)}%</span>}
+                </p>
+              </div>
+              <span className="shrink-0 text-[10px] text-zinc-600">
+                {d.createdAt ? timeAgo(new Date(d.createdAt * 1000).toISOString()) : ""}
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function FleetDashboard({ onRelock }: { onRelock: () => void }) {
   const [data, setData] = useState<FleetData | null>(null);
   const [join, setJoin] = useState<JoinStatus | null>(null);
@@ -1441,6 +1560,8 @@ function FleetDashboard({ onRelock }: { onRelock: () => void }) {
             </div>
           </div>
         </section>
+
+        <FilterLogSection />
       </main>
 
       {/* التذييل اللاصق */}

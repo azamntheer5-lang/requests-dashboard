@@ -1,5 +1,14 @@
 export type ClientSource = "polling_status" | "deploy_check" | "unknown";
 
+export function watcherHasRole(role: string | null | undefined, required: string): boolean {
+  const flags = (value: string | null | undefined) => new Set(
+    (value || "monitor").split("+").map((part) => part.trim().toLowerCase()).filter(Boolean),
+  );
+  const requiredFlags = [...flags(required)];
+  const actualFlags = flags(role);
+  return requiredFlags.every((flag) => actualFlags.has(flag));
+}
+
 export type ResolvedClient = {
   connected: boolean | null;
   exact: boolean;

@@ -40,6 +40,7 @@ import { Input } from "@/components/ui/input";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
+import { watcherHasRole } from "@/lib/fleet-data";
 
 // ============================================================
 // الأنواع — عقود واجهات الـAPI
@@ -1013,8 +1014,9 @@ function FleetDashboard({ onRelock }: { onRelock: () => void }) {
   const watchers = useMemo(() => data?.watchers ?? [], [data]);
   const perPhone = data?.monitored?.perPhone ?? {};
   const userClients = data?.userClients ?? null;
-  const monitors = useMemo(() => watchers.filter((w) => w.role === "monitor"), [watchers]);
-  const joiners = useMemo(() => watchers.filter((w) => w.role === "joiner"), [watchers]);
+  const monitors = useMemo(() => watchers.filter((w) => watcherHasRole(w.role, "monitor")), [watchers]);
+  const joiners = useMemo(() => watchers.filter((w) => watcherHasRole(w.role, "joiner")), [watchers]);
+  const autoreplies = useMemo(() => watchers.filter((w) => watcherHasRole(w.role, "autoreply")), [watchers]);
   const awake = !!data?.serviceAwake;
 
   // الجاهزية والقراءة الحية من polling_status، مع deploy_check احتياطيًا.
@@ -1264,7 +1266,7 @@ function FleetDashboard({ onRelock }: { onRelock: () => void }) {
                 <Users className="h-4 w-4 text-emerald-400" />
                 أسطول المراقبة
                 <span className="rounded-full bg-emerald-950/70 px-2 py-0.5 text-[11px] font-bold text-emerald-400 ring-1 ring-emerald-900/60">
-                  {monitors.length} مراقب · {joiners.length} فدائي
+                  {monitors.length} مراقب · {joiners.length} فدائي · {autoreplies.length} رد تلقائي
                 </span>
               </h2>
               <p className="mt-1 text-xs leading-5 text-zinc-500">

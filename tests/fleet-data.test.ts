@@ -1,11 +1,21 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildClientIndex, resolveClients } from "../src/lib/fleet-data";
+import { buildClientIndex, resolveClients, watcherHasRole } from "../src/lib/fleet-data";
 
 function mask(phone: string): string {
   const digits = phone.replace(/\D/g, "");
   return `+${digits.slice(0, 3)}${"•".repeat(digits.length - 5)}${digits.slice(-2)}`;
 }
+
+test("dual watcher counts as monitor and autoreply without becoming a joiner", () => {
+  const role = "monitor+autoreply";
+  assert.equal(watcherHasRole(role, "monitor"), true);
+  assert.equal(watcherHasRole(role, "autoreply"), true);
+  assert.equal(watcherHasRole(role, "monitor+autoreply"), true);
+  assert.equal(watcherHasRole(role, "joiner"), false);
+  assert.equal(watcherHasRole("autoreply", "monitor"), false);
+  assert.equal(watcherHasRole(undefined, "monitor"), true);
+});
 
 test("reads masked phone from fleet_phones values, not HMAC account_id", () => {
   const phones = ["+967777777760", "+967777777761", "+967777777762"];

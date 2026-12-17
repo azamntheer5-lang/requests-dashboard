@@ -28,7 +28,9 @@ export function maskedKeyOf(masked: string): string | null {
 }
 
 export function candidatesOf(digits: string): string[] {
-  const out: string[] = [];
+  // المطابقة الأدق أولًا: الطول + آخر 4 أرقام. مفاتيح القناع القديمة
+  // تبقى للتوافق مع نسخ البوت التي لم تُحدَّث بعد.
+  const out = /^\d{4,}$/.test(digits) ? [`digits:${digits.length}:${digits.slice(-4)}`] : [];
   const last2 = digits.slice(-2);
   for (let countryCodeLength = 1; countryCodeLength <= 4; countryCodeLength += 1) {
     const hidden = digits.length - countryCodeLength - 2;
@@ -41,6 +43,13 @@ function nonNegativeInt(value: unknown): number | null {
   if (value == null || value === "") return null;
   const number = typeof value === "number" ? value : Number(value);
   return Number.isFinite(number) && number >= 0 ? Math.floor(number) : null;
+}
+
+function exactMatchKeyOf(value: Record<string, unknown> | null): string | null {
+  const digits = nonNegativeInt(value?.phone_digits);
+  const tail = value?.phone_tail4;
+  if (digits == null || digits < 4 || typeof tail !== "string" || !/^\d{4}$/.test(tail)) return null;
+  return `digits:${digits}:${tail}`;
 }
 
 export function buildClientIndex(input: unknown, source: ClientSource = "unknown"): ClientIndex {
@@ -58,7 +67,7 @@ export function buildClientIndex(input: unknown, source: ClientSource = "unknown
     // deploy_check القديم كان يضع القناع في المفتاح؛ الحالي يضع account_id
     // في المفتاح وphone داخل القيمة. polling_status يعيد مصفوفة fleet_phones.
     const masked = typeof value?.phone === "string" ? value.phone : objectKey;
-    const key = maskedKeyOf(masked);
+    const key = exactMatchKeyOf(value) ?? maskedKeyOf(masked);
     if (!key) continue;
 
     const connected = typeof raw === "boolean"

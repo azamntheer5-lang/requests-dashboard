@@ -66,6 +66,23 @@ test("conflicting states behind one mask become unknown", () => {
   assert.equal(result.userClients[phone].readsChats, null);
 });
 
+test("length and last four digits disambiguate identical legacy masks", () => {
+  const phones = ["+967777777760", "+967777777860"];
+  const index = buildClientIndex(phones.map((phone, position) => ({
+    account_id: `A-${position}`,
+    phone: mask(phone),
+    phone_digits: phone.replace(/\D/g, "").length,
+    phone_tail4: phone.slice(-4),
+    connected: position === 0,
+    reads_chats: 20 + position,
+  })), "polling_status");
+  const result = resolveClients(phones, index);
+
+  assert.equal(result.collisions, 0);
+  assert.deepEqual(result.userClients[phones[0]], { connected: true, exact: true, readsChats: 20 });
+  assert.deepEqual(result.userClients[phones[1]], { connected: false, exact: true, readsChats: 0 });
+});
+
 test("full fleet yields 45 ready, 19 not ready, and zero unknown", () => {
   const phones = Array.from({ length: 64 }, (_, index) => `+9677777${String(index).padStart(5, "0")}`);
   const fleet = phones.map((phone, index) => ({

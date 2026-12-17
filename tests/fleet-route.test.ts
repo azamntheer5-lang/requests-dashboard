@@ -16,6 +16,8 @@ const phones = Array.from({ length: 64 }, (_, index) => `+9677777${String(index)
 const fleet = phones.map((phone, index) => ({
   account_id: `A${index}${"x".repeat(12)}`,
   phone: mask(phone),
+  phone_digits: phone.replace(/\D/g, "").length,
+  phone_tail4: phone.slice(-4),
   role: "monitor",
   connected: index < 45,
   reads_chats: index < 45 ? 10 + index : 25 + index,

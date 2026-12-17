@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { buildClientIndex, resolveClients } from "@/lib/fleet-data";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -8,13 +9,13 @@ export const maxDuration = 60;
 // المصادر — تُجلب كلها بالتوازي:
 //   1) Supabase watchers      — الحسابات والأدوار (دائم)
 //   2) Supabase links         — الأرشيف التاريخي + العدد الكلي
-//   3) البوت /api/monitored_chats — التغطية الحية لكل حساب
+//   3) البوت /api/monitored_chats — السجلات والإسناد المسجل لكل حساب
 //   4) البوت /api/stats       — الأرقام الإجمالية
 //   5) البوت /api/filter_stats    — الطلبات المنشورة/المفحوصة
-//   6) البوت /api/deploy_check   — حالة الاتصال الفعلية لكل حساب
-//      (البوت يعرضها بأرقام مقنّعة «+967••••••••10» — نطابقها مع
-//       أرقام watchers الكاملة عبر: رمز الدولة + عدد النقاط + آخر رقمين)
-//   7) البوت /ready           — إصدار الكود المشتغل + صحة الأسطول
+//   6) البوت /api/polling_status — الجاهزية والقراءة الحية والتغطية
+//   7) البوت /api/deploy_check   — احتياطي حالة الاتصال + نسخة Python
+//      (المطابقة تستخدم phone المقنّع داخل القيمة، وليس account_id/HMAC)
+//   8) البوت /ready           — وسم بيئة التشغيل + صحة الخدمة
 // كاش ذاكرة 10 ثوانٍ حتى لا يُقصف البوت بمئة استقصاء متزامن.
 // ============================================================
 
@@ -36,6 +37,9 @@ type MonChat = {
 
 type MonitoredSnapshot = {
   total: number;
+  covered: number | null;
+  uncovered: number | null;
+  coverageSource: "polling_status" | "unavailable";
   awake: boolean;
   perPhone: Record<string, { reader: number; discovered: number }>;
   recentGroups: { chatId: number; title: string; username: string; by: string; at: string; readers: number }[];
@@ -79,79 +83,6 @@ function parseReaders(raw: unknown): string[] {
   return [];
 }
 
-// ─── مطابقة الأرقام المقنّعة مع الأرقام الكاملة ───
-// "+967••••••••10" ⟷ "+967770309310": رمز الدولة (1-4 خانات) + عدد
-// النقاط + آخر رقمين = طول الرقم الكامل، فالتطابق شبه مؤكد. لو تشابه
-// حسابان بنفس القناع تُعلَّم الحالة «غير قطعية» وتُعرض مع علامة استفهام.
-function maskedKeyOf(masked: string): string | null {
-  const m = /^(\d+)([•]+)(\d+)$/.exec(masked.replace(/^\+/, ""));
-  if (!m) return null;
-  return `${m[1]}|${m[3]}|${m[2].length}`;
-}
-
-function candidatesOf(digits: string): string[] {
-  const out: string[] = [];
-  const last2 = digits.slice(-2);
-  for (let cc = 1; cc <= 4; cc++) {
-    const hidden = digits.length - cc - 2;
-    if (hidden >= 1) out.push(`${digits.slice(0, cc)}|${last2}|${hidden}`);
-  }
-  return out;
-}
-
-type ClientIndex = { index: Map<string, boolean>; maskedCount: number; connectedCount: number };
-
-function buildClientIndex(userClients: unknown): ClientIndex {
-  const index = new Map<string, boolean>();
-  let maskedCount = 0;
-  let connectedCount = 0;
-  if (userClients && typeof userClients === "object") {
-    for (const [masked, v] of Object.entries(userClients as Record<string, unknown>)) {
-      const key = maskedKeyOf(masked);
-      if (!key) continue;
-      const connected =
-        typeof v === "boolean" ? v : !!(v as Record<string, unknown>)?.connected;
-      index.set(key, connected);
-      maskedCount += 1;
-      if (connected) connectedCount += 1;
-    }
-  }
-  return { index, maskedCount, connectedCount };
-}
-
-function resolveClients(
-  phones: string[],
-  ci: ClientIndex,
-): { userClients: Record<string, { connected: boolean | null; exact: boolean }>; collisions: number } {
-  // لكل مفتاح مقنّع: كم رقمًا كاملًا يطابقه (لكشف التداخل)
-  const matchCount = new Map<string, number>();
-  const phoneToKey = new Map<string, string>();
-  for (const phone of phones) {
-    const digits = phone.replace(/\D/g, "");
-    if (digits.length < 6) continue;
-    for (const cand of candidatesOf(digits)) {
-      if (ci.index.has(cand)) {
-        matchCount.set(cand, (matchCount.get(cand) ?? 0) + 1);
-        phoneToKey.set(phone, cand);
-        break; // أول تطابق (أقصر رمز دولة) يكفي
-      }
-    }
-  }
-  const userClients: Record<string, { connected: boolean | null; exact: boolean }> = {};
-  let collisions = 0;
-  for (const phone of phones) {
-    const key = phoneToKey.get(phone);
-    if (!key) {
-      userClients[phone] = { connected: null, exact: false }; // لا عميل لهذا الرقم إطلاقًا
-      continue;
-    }
-    const shared = (matchCount.get(key) ?? 1) > 1;
-    if (shared) collisions += 1;
-    userClients[phone] = { connected: ci.index.get(key) ?? null, exact: !shared };
-  }
-  return { userClients, collisions };
-}
-
 export async function GET() {
   const now = Date.now();
   const cacheOk = g.__fleetCache && now - g.__fleetCache.ts < 10000 && g.__fleetCache.payload;
@@ -163,7 +94,7 @@ export async function GET() {
     const supaHeaders = SUPA_BASE && SUPA_KEY ? { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}` } : undefined;
 
     // ── كل المصادر بالتوازي (لا انتظار تسلسلي) ──
-    const [wd, ld, ltd, md, sd, fd, dc, rd] = await Promise.all([
+    const [wd, ld, ltd, md, sd, fd, dc, ps, rd] = await Promise.all([
       supaHeaders
         ? jget(`${SUPA_BASE}/rest/v1/watchers?select=phone,role,is_active,display_name,health_score&limit=200`, 12000, supaHeaders)
         : Promise.resolve(null),
@@ -177,6 +108,7 @@ export async function GET() {
       jget(`${SERVICE_URL}/api/stats`, 14000),
       jget(`${SERVICE_URL}/api/filter_stats`, 14000),
       jget(`${SERVICE_URL}/api/deploy_check`, 16000),
+      jget(`${SERVICE_URL}/api/polling_status`, 16000),
       jget(`${SERVICE_URL}/ready`, 14000),
     ]);
 
@@ -229,7 +161,7 @@ export async function GET() {
       /* العدد تحسيني */
     }
 
-    // (3) التغطية الحية لكل حساب
+    // (3) سجلات المراقبة + الإسناد المسجل + التغطية من polling_status
     if (md && md.status === 200) {
       const body = md.json as { chats?: MonChat[] } | null;
       const chats = body?.chats || [];
@@ -259,8 +191,17 @@ export async function GET() {
         }
       }
       recent.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+      const pollingBody = ps && ps.status === 200
+        ? ps.json as { blind_chats_count?: unknown } | null
+        : null;
+      const blind = Number(pollingBody?.blind_chats_count);
+      const hasCoverage = Number.isFinite(blind) && blind >= 0;
+      const uncovered = hasCoverage ? Math.min(chats.length, Math.floor(blind)) : null;
       const monitored: MonitoredSnapshot = {
         total: chats.length,
+        covered: uncovered == null ? null : Math.max(0, chats.length - uncovered),
+        uncovered,
+        coverageSource: hasCoverage ? "polling_status" : "unavailable",
         awake: true,
         perPhone,
         recentGroups: recent.slice(0, 40),
@@ -298,31 +239,47 @@ export async function GET() {
       };
     }
 
-    // (6) حالة الاتصال الفعلية لكل حساب (deploy_check)
-    if (dc && dc.status === 200) {
-      const dj = dc.json as
-        | {
-            python_version?: string;
-            telegram?: { user_clients?: Record<string, unknown> } | null;
-          }
-        | null;
-      const uc = dj?.telegram?.user_clients ?? null;
-      const phones = Array.isArray(payload.watchers)
-        ? (payload.watchers as { phone: string }[]).map((w) => w.phone)
-        : [];
-      if (uc && phones.length) {
-        const ci = buildClientIndex(uc);
-        const { userClients, collisions } = resolveClients(phones, ci);
-        payload.userClients = userClients;
-        payload.clientsInfo = { total: ci.maskedCount, connected: ci.connectedCount, collisions };
-      }
-      payload.python = dj?.python_version ?? null;
+    // (6 + 7) الجاهزية الحية أولًا، وdeploy_check احتياطي فقط.
+    // polling_status يغطي كل الحسابات التي لها إسناد، لا حسابات user_clients
+    // الجاهزة فقط؛ لذلك لا تختفي الحسابات غير المتصلة من الواجهة.
+    const pollingBody = ps && ps.status === 200
+      ? ps.json as { fleet_phones?: unknown } | null
+      : null;
+    const fleet = Array.isArray(pollingBody?.fleet_phones) && pollingBody.fleet_phones.length
+      ? pollingBody.fleet_phones
+      : null;
+    const deployBody = dc && dc.status === 200
+      ? dc.json as {
+          python_version?: string;
+          telegram?: { user_clients?: Record<string, unknown> } | null;
+        } | null
+      : null;
+    const legacyClients = deployBody?.telegram?.user_clients ?? null;
+    const phones = Array.isArray(payload.watchers)
+      ? (payload.watchers as { phone: string }[]).map((w) => w.phone)
+      : [];
+    const clientIndex = fleet
+      ? buildClientIndex(fleet, "polling_status")
+      : legacyClients
+        ? buildClientIndex(legacyClients, "deploy_check")
+        : null;
+    if (clientIndex) {
+      const { userClients, collisions } = resolveClients(phones, clientIndex);
+      payload.userClients = userClients;
+      payload.clientsInfo = {
+        total: clientIndex.maskedCount,
+        connected: clientIndex.connectedCount,
+        collisions,
+      };
+      payload.clientsSource = clientIndex.source;
     }
+    if (deployBody) payload.python = deployBody.python_version ?? null;
 
-    // (7) الإصدار الحي
+    // (8) وسم بيئة التشغيل — ليس إثباتًا لبصمة الملفات المشتغلة.
     if (rd && rd.status === 200) {
       const rj = rd.json as { git_commit?: string } | null;
       payload.gitCommit = rj?.git_commit ?? null;
+      payload.gitCommitSource = rj?.git_commit ? "ready_environment" : null;
     }
 
     g.__fleetCache = { ts: now, payload };

@@ -73,6 +73,9 @@ type FleetData = {
   filter?: { seen: number | null; accepted: number | null; rejected: number | null };
   monitored?: {
     total: number;
+    covered: number | null;
+    uncovered: number | null;
+    coverageSource: "polling_status" | "unavailable";
     awake: boolean;
     perPhone: Record<string, { reader: number; discovered: number }>;
     recentGroups: { chatId: number; title: string; username: string; by: string; at: string; readers: number }[];
@@ -85,9 +88,11 @@ type FleetData = {
     botConnected: boolean | null;
   } | null;
   serviceAwake?: boolean;
-  userClients?: Record<string, { connected: boolean | null; exact: boolean }>;
+  userClients?: Record<string, { connected: boolean | null; exact: boolean; readsChats: number | null }>;
   clientsInfo?: { total: number; connected: number; collisions: number };
+  clientsSource?: "polling_status" | "deploy_check" | "unknown";
   gitCommit?: string | null;
+  gitCommitSource?: "ready_environment" | null;
   python?: string | null;
 };
 
@@ -1012,11 +1017,11 @@ function FleetDashboard({ onRelock }: { onRelock: () => void }) {
   const joiners = useMemo(() => watchers.filter((w) => w.role === "joiner"), [watchers]);
   const awake = !!data?.serviceAwake;
 
-  // حالة الاتصال الحقيقية لكل حساب (من deploy_check عبر الرقم المقنّع)
+  // الجاهزية والقراءة الحية من polling_status، مع deploy_check احتياطيًا.
   const connOf = useCallback(
-    (phone: string): { connected: boolean | null; exact: boolean } | null => {
+    (phone: string): { connected: boolean | null; exact: boolean; readsChats: number | null } | null => {
       if (!userClients) return null;
-      return userClients[phone] ?? { connected: null, exact: false };
+      return userClients[phone] ?? { connected: null, exact: false, readsChats: null };
     },
     [userClients],
   );
@@ -1024,6 +1029,9 @@ function FleetDashboard({ onRelock }: { onRelock: () => void }) {
   const connectedCount = monitors.filter((w) => connOf(w.phone)?.connected === true).length;
   const offlineCount = monitors.filter((w) => connOf(w.phone)?.connected === false).length;
   const unknownConn = monitors.length - connectedCount - offlineCount;
+  const hasClientStates = userClients !== null;
+  const displayedConnected = hasClientStates ? connectedCount : (data?.stats?.connectedAccounts ?? 0);
+  const fleetSize = monitors.length || data?.stats?.activeWatchers || data?.clientsInfo?.total || 0;
   const newToday = data?.monitored?.recentGroups?.length ?? 0;
   const joinTotal = (join?.totals?.instant_joins ?? 0) + (join?.totals?.otp_joins ?? 0);
 
@@ -1051,7 +1059,9 @@ function FleetDashboard({ onRelock }: { onRelock: () => void }) {
           const sa = ca === true ? 2 : ca === false ? 0 : 1;
           const sb = cb === true ? 2 : cb === false ? 0 : 1;
           if (sa !== sb) return sb - sa;
-          return (perPhone[b.phone]?.reader ?? 0) - (perPhone[a.phone]?.reader ?? 0) || Number(b.isActive) - Number(a.isActive);
+          return (connOf(b.phone)?.readsChats ?? -1) - (connOf(a.phone)?.readsChats ?? -1)
+            || (perPhone[b.phone]?.reader ?? 0) - (perPhone[a.phone]?.reader ?? 0)
+            || Number(b.isActive) - Number(a.isActive);
         }),
     [monitors, perPhone, connOf],
   );
@@ -1086,9 +1096,13 @@ function FleetDashboard({ onRelock }: { onRelock: () => void }) {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {data?.gitCommit && (
-              <Badge variant="outline" className="gap-1 border-zinc-800 bg-black/40 font-mono text-[11px] text-zinc-400">
+              <Badge
+                variant="outline"
+                className="gap-1 border-zinc-800 bg-black/40 font-mono text-[11px] text-zinc-400"
+                title="وسم git_commit المعلن من /ready؛ قد يكون متغير بيئة قديمًا ولا يثبت بصمة الملفات المشتغلة"
+              >
                 <GitBranch className="h-3 w-3 text-emerald-600" />
-                {data.gitCommit.slice(0, 7)}
+                وسم تشغيل {data.gitCommit.slice(0, 7)}
               </Badge>
             )}
             <Badge
@@ -1101,7 +1115,7 @@ function FleetDashboard({ onRelock }: { onRelock: () => void }) {
               )}
             >
               <span className={cn("h-2 w-2 rounded-full", awake ? "animate-pulse bg-emerald-500" : "bg-amber-500")} />
-              {awake ? "البوت متصل" : "البوت نائم"}
+              {awake ? "الخدمة متاحة" : "الخدمة غير متاحة"}
             </Badge>
             <Button variant="outline" size="sm" onClick={fetchAll} disabled={loading} className="gap-1.5">
               {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
@@ -1125,20 +1139,25 @@ function FleetDashboard({ onRelock }: { onRelock: () => void }) {
         <section className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="الإحصاءات الرئيسية">
           <LuxStat
             icon={<Hash className="h-4 w-4" />}
-            title="مجموعات تحت المراقبة"
+            title="سجلات المراقبة المفعلة"
             value={data?.monitored?.total != null ? fmt(data.monitored.total) : "—"}
             sub={
-              newToday > 0 ? (
-                <span className="font-bold text-emerald-400">+{newToday} جديدة خلال 24 ساعة</span>
+              data?.monitored?.covered != null ? (
+                <span>
+                  <span className="font-bold text-emerald-400">{fmt(data.monitored.covered)} مغطاة بقارئ جاهز</span>
+                  <span className="text-amber-400"> · {fmt(data.monitored.uncovered)} بلا قارئ جاهز</span>
+                </span>
               ) : (
-                <span>{data?.monitored?.awake ? "تحديث لحظي من البوت" : "آخر لقطة (البوت نائم)"}</span>
+                <span>{data?.monitored?.awake ? "التغطية الحية غير متاحة الآن" : "آخر لقطة — الخدمة غير متاحة"}</span>
               )
             }
             delay="lux-in-1"
           >
             <div className="mt-3">
               <MiniHisto buckets={histo} />
-              <p className="mt-1 text-[10px] text-zinc-600">مواليد المجموعات — آخر 24 ساعة (الأحدث يمينًا)</p>
+              <p className="mt-1 text-[10px] text-zinc-600">
+                {newToday > 0 ? `+${newToday} جديدة · ` : ""}آخر 24 ساعة (الأحدث يمينًا)
+              </p>
             </div>
           </LuxStat>
 
@@ -1146,37 +1165,34 @@ function FleetDashboard({ onRelock }: { onRelock: () => void }) {
             icon={<Users className="h-4 w-4" />}
             title="حسابات الأسطول"
             value={
-              userClients ? (
-                <span className={cn(connectedCount >= Math.ceil(monitors.length / 2) ? "text-emerald-300" : "text-amber-300")}>
-                  {connectedCount}
-                </span>
-              ) : (
-                fmt(data?.stats?.connectedAccounts)
-              )
+              <span className={cn(displayedConnected >= Math.ceil(fleetSize / 2) ? "text-emerald-300" : "text-amber-300")}>
+                {hasClientStates ? connectedCount : fmt(data?.stats?.connectedAccounts)}
+              </span>
             }
             sub={
-              userClients ? (
+              hasClientStates ? (
                 <span>
-                  متصل الآن من {monitors.length}
-                  {offlineCount > 0 && <span className="text-amber-400/90"> · {offlineCount} غير متصل</span>}
+                  جاهز الآن من {fleetSize}
+                  {offlineCount > 0 && <span className="text-amber-400/90"> · {offlineCount} غير جاهز</span>}
+                  {unknownConn > 0 && <span className="text-zinc-400"> · {unknownConn} غير محدد</span>}
                 </span>
               ) : (
-                <span>متصل من {monitors.length} مراقب</span>
+                <span>جاهز وفق الإحصاء العام · الحالات الفردية غير متاحة</span>
               )
             }
             delay="lux-in-2"
           >
             <div className="mt-3 flex items-center gap-3">
-              <Ring value={connectedCount || (data?.stats?.connectedAccounts ?? 0)} max={monitors.length} label="الحسابات المتصلة" />
+              <Ring value={displayedConnected} max={fleetSize} label="الحسابات الجاهزة" />
               <div className="space-y-1 text-[11px] leading-4 text-zinc-500">
                 <p className="flex items-center gap-1.5">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> متصل {connectedCount}
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> جاهز {displayedConnected}
                 </p>
                 <p className="flex items-center gap-1.5">
-                  <span className="h-1.5 w-1.5 rounded-full bg-zinc-600" /> غير متصل {offlineCount}
+                  <span className="h-1.5 w-1.5 rounded-full bg-zinc-600" /> غير جاهز {hasClientStates ? offlineCount : "—"}
                 </p>
                 <p className="flex items-center gap-1.5">
-                  <span className="h-1.5 w-1.5 rounded-full bg-amber-500" /> غير محدد {unknownConn}
+                  <span className="h-1.5 w-1.5 rounded-full bg-amber-500" /> غير محدد {hasClientStates ? unknownConn : "—"}
                 </p>
               </div>
             </div>
@@ -1184,7 +1200,7 @@ function FleetDashboard({ onRelock }: { onRelock: () => void }) {
 
           <LuxStat
             icon={<CheckCircle2 className="h-4 w-4" />}
-            title="طلبات منشورة للقناة"
+            title="طلبات منشورة للقناة (تراكمي)"
             value={fmt(data?.filter?.accepted)}
             sub={
               <span>
@@ -1233,9 +1249,9 @@ function FleetDashboard({ onRelock }: { onRelock: () => void }) {
               <WifiOff className="h-4 w-4" />
             </div>
             <p className="text-sm leading-6 text-zinc-300">
-              <span className="font-extrabold text-amber-300">{offlineCount} حساب نشط غير متصل حاليًا</span> — مجموعاتها
-              لا تُقرأ منها الآن، لكن بقية الأسطول المتصلة تقرأ نفس المجموعات (نظام القراء المتعدد)، فالتغطية مستمرة.
-              الحسابات المعروفة بمشاكل اتصال دائمة تحتاج إعادة ربط عبر رابط الانضمام.
+              <span className="font-extrabold text-amber-300">{offlineCount} حساب غير جاهز حاليًا</span> — لا تُحتسب
+              كقرّاء الآن حتى لو بقي لها إسناد مسجل. القرّاء الآخرون قد يغطون جزءًا من مجموعاتها، لا بالضرورة كلها؛
+              راجع «بلا قارئ جاهز» أعلاه لمعرفة الفاقد الفعلي.
             </p>
           </div>
         )}
@@ -1252,8 +1268,8 @@ function FleetDashboard({ onRelock }: { onRelock: () => void }) {
                 </span>
               </h2>
               <p className="mt-1 text-xs leading-5 text-zinc-500">
-                حالة الاتصال حقيقية من البوت مباشرة — «يـراقب الآن» عدد المجموعات التي يقرأها فعليًا، و«اكتشف» مجموعات
-                دخلت النظام عن طريقه.
+                الجاهزية والقراءة الحية من البوت مباشرة. «مسند» سجل التوزيع المحفوظ، و«يقرأ فعليًا» لا يحتسب
+                الحسابات غير الجاهزة؛ أما «اكتشف» فهو مصدر إضافة المجموعة للنظام.
               </p>
             </div>
             <div className="relative w-full sm:w-64">
@@ -1269,20 +1285,21 @@ function FleetDashboard({ onRelock }: { onRelock: () => void }) {
           </div>
 
           <div className="max-h-[28rem] overflow-auto rashq-scroll">
-            <table className="w-full min-w-[640px] text-sm">
+            <table className="w-full min-w-[760px] text-sm">
               <thead className="sticky top-0 z-10 bg-zinc-950/95 backdrop-blur">
                 <tr className="border-b border-white/5 text-xs text-zinc-500">
                   <th className="px-4 py-3 text-right font-medium">الحساب</th>
-                  <th className="px-3 py-3 text-center font-medium">الاتصال</th>
-                  <th className="px-3 py-3 text-center font-medium">يـراقب الآن</th>
+                  <th className="px-3 py-3 text-center font-medium">الجاهزية</th>
+                  <th className="px-3 py-3 text-center font-medium">مسند</th>
+                  <th className="px-3 py-3 text-center font-medium">يقرأ فعليًا</th>
                   <th className="px-3 py-3 text-center font-medium">اكتشف</th>
-                  <th className="px-3 py-3 text-center font-medium">الصحة</th>
+                  <th className="px-3 py-3 text-center font-medium" title="درجة health_score المخزنة، وليست فحص اتصال لحظيًا">الصحة المسجلة</th>
                 </tr>
               </thead>
               <tbody>
                 {filtered.length === 0 && (
                   <tr>
-                    <td colSpan={5} className="px-4 py-10 text-center text-zinc-500">
+                    <td colSpan={6} className="px-4 py-10 text-center text-zinc-500">
                       {loading ? "جارٍ التحميل…" : "لا نتائج مطابقة للبحث"}
                     </td>
                   </tr>
@@ -1292,6 +1309,7 @@ function FleetDashboard({ onRelock }: { onRelock: () => void }) {
                   const bump = bumped[w.phone];
                   const conn = connOf(w.phone);
                   const offline = conn?.connected === false;
+                  const liveReads = offline ? 0 : (conn?.readsChats ?? null);
                   return (
                     <tr
                       key={w.phone}
@@ -1328,12 +1346,12 @@ function FleetDashboard({ onRelock }: { onRelock: () => void }) {
                         {conn?.connected === true ? (
                           <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-800/70 bg-emerald-950/70 px-2.5 py-1 text-[11px] font-bold text-emerald-400">
                             <Wifi className="h-3 w-3" />
-                            متصل الآن
+                            جاهز الآن
                           </span>
                         ) : conn?.connected === false ? (
                           <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-700/70 bg-zinc-900/70 px-2.5 py-1 text-[11px] font-bold text-zinc-400">
                             <WifiOff className="h-3 w-3" />
-                            غير متصل
+                            غير جاهز
                           </span>
                         ) : (
                           <span
@@ -1363,8 +1381,13 @@ function FleetDashboard({ onRelock }: { onRelock: () => void }) {
                           <span className="mr-1 animate-bounce text-xs font-black text-emerald-300">+{bump}</span>
                         ) : null}
                       </td>
+                      <td className="px-3 py-3 text-center">
+                        <span className={cn("text-xl font-black", liveReads ? "text-emerald-400" : "text-zinc-600")}>
+                          {liveReads ?? "—"}
+                        </span>
+                      </td>
                       <td className="px-3 py-3 text-center font-bold text-zinc-400">{counts?.discovered ?? 0}</td>
-                      <td className="px-3 py-3">
+                      <td className="px-3 py-3" title="درجة مخزنة في Supabase وليست فحص اتصال لحظيًا">
                         <div className="mx-auto w-16">
                           <div className="h-1.5 overflow-hidden rounded-full bg-zinc-800">
                             <div
@@ -1417,7 +1440,7 @@ function FleetDashboard({ onRelock }: { onRelock: () => void }) {
                       <p className="truncate text-sm font-bold text-zinc-200">{r.title || `مجموعة ${r.chatId}`}</p>
                       <p className="mt-0.5 text-xs text-zinc-500">
                         عبر <span dir="ltr" className="font-mono">{r.by || "؟"}</span>
-                        {r.readers > 0 && <> · يقرأها {r.readers} حساب</>}
+                        {r.readers > 0 && <> · مسند لها {r.readers} حساب</>}
                         {r.username && (
                           <>
                             {" · "}
@@ -1503,12 +1526,11 @@ function FleetDashboard({ onRelock }: { onRelock: () => void }) {
             <Sparkles className="h-5 w-5" />
           </div>
           <div className="space-y-1.5 text-sm leading-7">
-            <p className="font-extrabold text-emerald-300">كيف تبقى التغطية شاملة حتى مع انقطاع حسابات؟</p>
+            <p className="font-extrabold text-emerald-300">كيف نقرأ التغطية دون أرقام مضللة؟</p>
             <p className="text-zinc-300">
-              كل حساب مراقب متصل يُضم تدريجيًا إلى{" "}
-              <span className="font-bold text-emerald-300">جميع المجموعات المراقبة العامة</span> بسقف يومي آمن — فيغطي
-              أي حساب متصل أي مجموعة حتى لو انقطع حسابها الأصلي، والمجموعات الجديدة تُضم فور اكتشافها بلا تكرار
-              (معرّف فريد لكل مجموعة). لهذا انقطاع حساب لا يعني فقدان مجموعاته.
+              تعدد القرّاء يقلل فقدان المجموعات عند انقطاع حساب، لكنه لا يضمن تغطية كل سجل. «مسند» يصف التوزيع
+              المحفوظ، بينما «مغطاة بقارئ جاهز» و«بلا قارئ جاهز» يعتمدان على الجاهزية الحية؛ لذلك لا يظهر الحساب
+              غير الجاهز كأنه يقرأ، ولا يُفهم إجمالي السجلات على أنه تغطية كاملة.
             </p>
           </div>
         </section>
@@ -1571,8 +1593,8 @@ function FleetDashboard({ onRelock }: { onRelock: () => void }) {
             <Activity className="h-3.5 w-3.5 text-emerald-500" />
             غرفة عمليات المراقبة · آخر تحديث {data ? timeAgo(data.fetchedAt) : "…"}
             {data?.gitCommit && (
-              <span dir="ltr" className="font-mono text-zinc-700">
-                {data.gitCommit.slice(0, 7)}
+              <span className="font-mono text-zinc-700" title="وسم بيئة /ready وليس بصمة ملفات مؤكدة">
+                وسم {data.gitCommit.slice(0, 7)}
               </span>
             )}
           </span>
